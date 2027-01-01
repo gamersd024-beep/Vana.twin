@@ -1,7 +1,8 @@
 import os, json, base64, hashlib
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, Depends, Header, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Security
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from . import repo, chain, exif, mrv_gate
 
@@ -9,12 +10,16 @@ app = FastAPI(title="VanaTwin verification core", version="0.1")
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("VT_ORIGINS", "").split(","),
                    allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
 
-def user(authorization: str = Header("")):
+bearer = HTTPBearer(auto_error=False)   # auto_error=False so that we control the 401
+
+def user(creds: HTTPAuthorizationCredentials | None = Security(bearer)):
     """Placeholder for SSO. VT_TOKENS = {sha256(token): {"user": .., "role": ..}}"""
-    digest = hashlib.sha256(authorization.removeprefix("Bearer ").encode()).hexdigest()
-    who = json.loads(os.environ.get("VT_TOKENS", "{}")).get(digest)
+    who = None
+    if creds and creds.scheme.lower() == "bearer":
+        digest = hashlib.sha256(creds.credentials.encode()).hexdigest()
+        who = json.loads(os.environ.get("VT_TOKENS", "{}")).get(digest)
     if not who:
-        raise HTTPException(401, "invalid token")
+        raise HTTPException(401, "invalid token", headers={"WWW-Authenticate": "Bearer"})
     return who
 
 def need(who, *roles):
